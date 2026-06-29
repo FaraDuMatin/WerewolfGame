@@ -1,36 +1,66 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Loup-Garou 🐺
 
-## Getting Started
+A simple, in-person Werewolf party game. Everyone plays on their own phone via the
+browser, all connected to the same Wi-Fi. The app deals secret roles, runs the
+night actions privately on each phone, handles voting, and detects the winner.
+You all talk out loud in the room — there's no in-app chat.
 
-First, run the development server:
+Roles: **Seer, Werewolf, Witch, Hunter, Villager** + an elected **Mayor** (double vote).
+
+## Quick start
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cd loup-garou
+npm install          # first time only
+npm run dev:lan      # serves on your LAN (0.0.0.0:3000)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Find your PC's local IP (`ipconfig` on Windows → "IPv4 Address", e.g. `192.168.1.42`).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- **Players** open `http://<your-IP>:3000` on their phones, pick a name + avatar, and join.
+- **You (host)** open `http://<your-IP>:3000/admin`, enter the PIN, pick the roles
+  and timers, then **Start**. You can also join as a normal player from another tab/phone.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+> Plain `npm run dev` only serves `localhost` (just your PC). Use `npm run dev:lan`
+> so phones can reach it.
 
-## Learn More
+## Host controls (`/admin`)
 
-To learn more about Next.js, take a look at the following resources:
+- **Roles in play** — set how many werewolves / seers / witches / hunters; the rest
+  of the table fills in as villagers.
+- **Phase timers** — every phase duration in seconds. Set any to `0` to advance it
+  manually with the **Next / Resolve** button. A phase auto-advances when its timer hits 0.
+- **Start / Next-Resolve / Reset / Kick** — Next/Resolve is a safety valve that always
+  works if a player disconnects or stalls.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## How a round flows
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. **Role reveal** — each phone flips its secret card.
+2. **Mayor election** — everyone votes; the Mayor's vote counts double afterward.
+3. **Night** — Seer peeks → Werewolves pick a victim → Witch may heal and/or poison.
+4. **Dawn** — overnight deaths are revealed. Death powers resolve *first*:
+   a dying **Hunter** shoots someone; a dying **Mayor** names their successor.
+5. **Discussion** (timed, verbal) → **Day vote** (Mayor double vote) → repeat.
+6. **Game over** when one side is wiped out.
 
-## Deploy on Vercel
+## Configuration
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Edit [`lib/config.ts`](lib/config.ts):
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `ADMIN_PIN` — **change this** from the default `"1234"` before game night.
+- `DEFAULT_TIMERS` / `DEFAULT_ROLE_CONFIG` — starting values (also editable live in `/admin`).
+
+If phones get blocked reaching the dev server, add your subnet to `allowedDevOrigins`
+in [`next.config.ts`](next.config.ts) (your IP must match one of the listed `192.168.x.*`
+/ `10.0.x.*` patterns — add it if not).
+
+## Architecture (no extra dependencies)
+
+- Single in-memory lobby pinned to `globalThis` ([`lib/game/store.ts`](lib/game/store.ts)),
+  pushed to phones over **Server-Sent Events** ([`app/api/stream/route.ts`](app/api/stream/route.ts)).
+- Game logic is a phase machine in [`lib/game/engine.ts`](lib/game/engine.ts); each phone
+  receives only a **redacted view** ([`lib/game/view.ts`](lib/game/view.ts)) so secrets stay secret.
+- Players reconnect across refreshes via a token in `localStorage`.
+
+Because state lives in memory in one process, run a **single** dev server. Restarting it
+ends any game in progress.
